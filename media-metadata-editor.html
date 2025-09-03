@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Media Metadata Editor</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark">
+  <style>
+    :root {
+      --bg: #f4f4f4;
+      --text: #222;
+      --text-light: #555;
+      --accent: #007cba;
+      --warn: #cc3300;
+      --border: #000;
+      --highlight: #e6f7ff;
+    }
+    :root[data-theme="dark"] {
+      --bg: #121212;
+      --text: #f0f0f0;
+      --text-light: #aaa;
+      --border: #007cba;
+      --highlight: #1e3a5f;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 20px;
+      transition: background 0.3s, color 0.3s;
+    }
+    h1, h2, h3 { color: var(--accent); }
+    .container { max-width: 900px; margin: auto; }
+    .drop-area {
+      border: 3px dashed var(--border);
+      border-radius: 12px;
+      padding: 40px 20px;
+      text-align: center;
+      margin: 20px 0;
+      background: var(--highlight);
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+    .drop-area:hover, .drop-area.active {
+      border-color: var(--accent);
+      background: #007cba;
+    }
+    .file-info {
+      margin: 20px 0;
+      padding: 15px;
+      border-radius: 8px;
+      background: var(--highlight);
+      font-size: 0.95em;
+    }
+    textarea {
+      width: 100%;
+      height: 300px;
+      font-family: monospace;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #00000008;
+      color: var(--text);
+      resize: vertical;
+    }
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      margin: 10px 5px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 1em;
+    }
+    button:hover { opacity: 0.9; }
+    button:disabled { background: var(--border); cursor: not-allowed; }
+    .error { color: var(--warn); font-weight: bold; }
+    .note { font-size: 0.85em; color: var(--text-light); }
+    .switch { display: flex; align-items: center; }
+    .switch input { margin-right: 8px; }
+    hr { border: 1px solid var(--border); margin: 20px 0; }
+    .selector {
+      margin: 10px 0;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .selector select {
+      flex: 1;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    /* JSON Syntax Highlighting */
+    .json-key {
+      color: #796af5;     /* Purple */
+    }
+    .json-string {
+      color: #22a14f;     /* Green */
+    }
+    .json-number {
+      color: #a35500;     /* Orange */
+    }
+    .json-boolean {
+      color: #d45500;     /* Orange-red */
+    }
+    .json-null {
+      color: #777;        /* Gray */
+    }
+
+    #metadataEditor {
+      width: 100%;
+      min-height: 300px;
+      font-family: monospace;
+      font-size: 14px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #00000008;
+      color: var(--text);
+      overflow: auto;
+      white-space: pre;
+      tab-size: 2;
+      resize: vertical;
+      outline: none;
+      line-height: 1.5;
+    }
+
+    #metadataEditor:focus {
+      border-color: var(--accent);
+    }
+  </style>
+
+  <!-- Inline script in head to prevent FOUC (Flash of Unstyled Content) -->
+  <script>
+    (function () {
+      const saved = localStorage.getItem("darkMode");
+      const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const isDark = saved ? saved === "true" : prefersDark;
+      document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+    })();
+  </script>
+</head>
+<body>
+  <div class="container">
+    <h1>Media Metadata Editor</h1>
+    <p class="note">Supports PNG (text chunks)</p>
+
+    <div class="switch">
+      <input type="checkbox" id="darkMode" />
+      <label for="darkMode">🌙 Dark Mode</label>
+    </div>
+
+    <div id="dropArea" class="drop-area">
+      <p><strong>Drag & drop</strong> a PNG file here</p>
+      <p>— or —</p>
+      <button>Select File</button>
+      <input type="file" id="fileInput" accept=".png" style="display: none" />
+    </div>
+
+    <div id="fileInfo" class="file-info" style="display: none;">
+      <strong>File:</strong> <span id="fileName"></span><br />
+      <strong>Type:</strong> <span id="fileType"></span>
+    </div>
+
+    <div id="selectorSection" class="selector" style="display: none;">
+      <label for="chunkSelector"><strong>Select Chunk:</strong></label>
+      <select id="chunkSelector"></select>
+    </div>
+    
+    <div id="editorSection" style="display: none;">
+      <h3>Edit Metadata (JSON)</h3>
+      <div 
+        id="metadataEditor" 
+        contenteditable="true" 
+        spellcheck="false"
+        aria-label="Edit JSON metadata"
+      ></div>
+      <div>
+        <button id="saveFile">💾 Save Edited File</button>
+        <button id="resetFile">↩️ Reset</button>
+      </div>
+      <p class="note">
+        Edit the metadata above. When saving, the file will be re-embedded with the new metadata.
+      </p>
+    </div>
+
+    <p id="errorMessage" class="error"></p>
+  </div>
+
+  <script>
+    // ========================================
+    // DOM ELEMENTS
+    // ========================================
+    const dropArea = document.getElementById("dropArea");
+    const fileInput = document.getElementById("fileInput");
+    const metadataEditor = document.getElementById("metadataEditor");
+    const editorSection = document.getElementById("editorSection");
+    const fileInfo = document.getElementById("fileInfo");
+    const fileName = document.getElementById("fileName");
+    const fileType = document.getElementById("fileType");
+    const errorMessage = document.getElementById("errorMessage");
+    const saveFileBtn = document.getElementById("saveFile");
+    const resetFileBtn = document.getElementById("resetFile");
+    const darkModeToggle = document.getElementById("darkMode");
+
+    // ========================================
+    // STATE
+    // ========================================
+    let originalFile = null;
+    let originalArrayBuffer = null;
+    let allPngChunks = {}; // // Store all tEXt chunks with their positions { key: value }
+
+    // ========================================
+    // DARK MODE HANDLER
+    // ========================================
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const savedDarkMode = localStorage.getItem("darkMode");
+    const isDarkMode = savedDarkMode ? savedDarkMode === "true" : prefersDark;
+
+    darkModeToggle.checked = isDarkMode;
+    document.documentElement.setAttribute("data-theme", isDarkMode ? "dark" : "light");
+
+    darkModeToggle.addEventListener("change", () => {
+      const isDark = darkModeToggle.checked;
+      document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+      localStorage.setItem("darkMode", isDark);
+    });
+
+    // ========================================
+    // FILE INPUT & DROP HANDLERS
+    // ========================================
+    dropArea.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
+
+    ["dragenter", "dragover", "dragleave", "drop"].forEach(eventName => {
+      dropArea.addEventListener(eventName, preventDefaults, false);
+    });
+
+    function preventDefaults(e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+
+    ["dragenter", "dragover"].forEach(eventName => {
+      dropArea.addEventListener(eventName, () => dropArea.classList.add("active"), false);
+    });
+
+    ["dragleave", "drop"].forEach(eventName => {
+      dropArea.addEventListener(eventName, () => dropArea.classList.remove("active"), false);
+    });
+
+    dropArea.addEventListener("drop", (e) => {
+      const file = e.dataTransfer.files[0];
+      handleFile(file);
+    });
+
+    // ========================================
+    // FILE PROCESSING
+    // ========================================
+    async function handleFile(file) {
+      resetState();
+      if (!file) return;
+
+      const ext = file.name.toLowerCase().split(".").pop();
+      if (ext !== "png") {
+        showError(`Unsupported file type: .${ext}`);
+        return;
+      }
+
+      try {
+        originalFile = file;
+        originalArrayBuffer = await file.arrayBuffer();
+        const { metadata, chunks } = extractPNGMetadataWithPositions(new DataView(originalArrayBuffer));
+        allPngChunks = chunks;
+
+        fileName.textContent = file.name;
+        fileType.textContent = `.${ext} (${file.type || 'unknown'})`;
+        fileInfo.style.display = "block";
+
+        if (Object.keys(allPngChunks).length > 0) {
+          populateChunkSelector(Object.keys(allPngChunks));
+          setEditorText(allPngChunks[Object.keys(allPngChunks)[0]]);
+        } else {
+          setEditorText("");
+          document.getElementById("selectorSection").style.display = "none";
+        }
+
+        editorSection.style.display = "block";
+      } catch (err) {
+        showError("Failed to read file: " + err.message);
+      }
+    }
+
+    function resetState() {
+      errorMessage.textContent = "";
+      editorSection.style.display = "none";
+      fileInfo.style.display = "none";
+      document.getElementById("selectorSection").style.display = "none";
+    }
+
+    function showError(msg) {
+      errorMessage.textContent = msg;
+      setTimeout(() => errorMessage.textContent = "", 5000);
+    }
+
+    // ========================================
+    // CHUNK SELECTOR
+    // ========================================
+    function populateChunkSelector(keys) {
+      const selector = document.getElementById("chunkSelector");
+      selector.innerHTML = "";
+      keys.forEach(key => {
+        const option = document.createElement("option");
+        option.value = key;
+        option.textContent = key;
+        selector.appendChild(option);
+      });
+      document.getElementById("selectorSection").style.display = "flex";
+
+      selector.onchange = () => setEditorText(allPngChunks[selector.value]);
+    }
+
+    // ========================================
+    // JSON EDITOR WITH SYNTAX HIGHLIGHTING
+    // ========================================
+    function getEditorText() {
+      return metadataEditor.textContent;
+    }
+
+    function setEditorText(text) {
+      metadataEditor.innerHTML = highlightJSON(text || "");
+    }
+
+    function highlightJSON(jsonString) {
+      if (!jsonString) return "";
+      return jsonString
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(
+          /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?)/g,
+          (match) => {
+            let cls = "number";
+            if (/^"/.test(match)) {
+              if (/:$/.test(match)) cls = "key";
+              else cls = "string";
+            } else if (/true|false/.test(match)) cls = "boolean";
+            else if (/null/.test(match)) cls = "null";
+            return `<span class="json-${cls}">${match}</span>`;
+          }
+        );
+    }
+
+    metadataEditor.addEventListener("input", () => {
+      const text = getEditorText();
+      setEditorText(text); // re-highlight
+      metadataEditor.focus(); // preserve focus
+    });
+
+    // ========================================
+    // PNG METADATA: EXTRACT & REBUILD
+    // ========================================
+    function extractPNGMetadataWithPositions(view) {
+      const chunks = {};
+      let offset = 8; // Skip PNG signature
+
+      while (offset < view.byteLength) {
+        const length = view.getUint32(offset, false);
+        const type = readString(view, offset + 4, 4);
+        offset += 8;
+
+        if (type === "tEXt") {
+          let nullIndex = offset;
+          while (view.getUint8(nullIndex) !== 0 && nullIndex < offset + length) nullIndex++;
+          const key = readString(view, offset, nullIndex - offset);
+          const value = readString(view, nullIndex + 1, offset + length - nullIndex - 1);
+          chunks[key] = value; // Store raw string, no escaping
+        }
+        offset += length + 4; // +4 for CRC
+      }
+
+      return { metadata: Object.keys(chunks).length ? chunks[Object.keys(chunks)[0]] : "", chunks };
+    }
+
+    // Utility: Read string from DataView
+    function readString(view, offset, length) {
+      let s = "";
+      for (let i = 0; i < length; i++) {
+        s += String.fromCharCode(view.getUint8(offset + i));
+      }
+      return s;
+    }
+
+    // Rebuild PNG with updated tEXt chunks
+    saveFileBtn.addEventListener("click", () => {
+      try {
+        const ext = originalFile.name.split(".").pop().toLowerCase();
+        let blob;
+
+        if (ext === "png") {
+          const key = document.getElementById("chunkSelector").value;
+          const value = getEditorText();
+          const updatedChunks = { ...allPngChunks, [key]: value };
+          blob = createPngWithAllMetadata(originalArrayBuffer, updatedChunks);
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = originalFile.name.replace(/\.[^/.]+$/, "") + "_edited." + ext;
+        a.click();
+        URL.revokeObjectURL(url);
+      } catch (e) {
+        showError("Save error: " + e.message);
+      }
+    });
+
+    resetFileBtn.addEventListener("click", () => {
+      if (originalFile) handleFile(originalFile);
+    });
+
+    // Rebuild PNG with all tEXt chunks preserved
+    function createPngWithAllMetadata(buffer, updatedChunks) {
+      const chunks = [];
+      const usedKeys = new Set();
+      let offset = 8; // Start after PNG signature
+
+      // Parse all chunks (iHDR, tEXt, IDAT, IEND, etc.)
+      while (offset < buffer.byteLength - 8) {
+        const view = new DataView(buffer);
+        const length = view.getUint32(offset, false); // Big-endian
+        const type = readString(view, offset + 4, 4);
+        const dataStart = offset + 8;
+        const crcStart = dataStart + length;
+        const fullChunkEnd = crcStart + 4;
+
+        // Validate
+        if (crcStart > buffer.byteLength || fullChunkEnd > buffer.byteLength) break;
+
+        if (type === "tEXt") {
+          const dataView = new Uint8Array(buffer);
+          let nullIndex = dataStart;
+          while (nullIndex < crcStart && dataView[nullIndex] !== 0) nullIndex++;
+          const key = nullIndex - dataStart > 0 ? readString(view, dataStart, nullIndex - dataStart) : "";
+
+          if (updatedChunks.hasOwnProperty(key)) {
+            // Replace with new tEXt chunk
+            chunks.push(createTextChunk(key, updatedChunks[key]));
+            usedKeys.add(key);
+          } else {
+            // Keep original: [length][type][data][crc]
+            chunks.push(new Uint8Array(buffer.slice(offset, fullChunkEnd)));
+          }
+        } else {
+          // Keep non-tEXt chunks as-is
+          chunks.push(new Uint8Array(buffer.slice(offset, fullChunkEnd)));
+        }
+
+        // Move to next chunk
+        offset = fullChunkEnd;
+      }
+
+      // Append only non-empty new tEXt chunks
+      Object.entries(updatedChunks).forEach(([key, value]) => {
+        if (!usedKeys.has(key) && value != null && String(value).trim() !== "") {
+          chunks.push(createTextChunk(key, value));
+        }
+      });
+
+      // Build final blob: PNG signature + all chunks
+      const pngSignature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+      return new Blob([pngSignature, ...chunks], { type: "image/png" });
+    }
+
+    function createTextChunk(key, value) {
+      const encoder = new TextEncoder();
+      const keyBytes = encoder.encode(key);
+      const valueBytes = encoder.encode(String(value));
+      const data = new Uint8Array(keyBytes.length + 1 + valueBytes.length);
+      data.set(keyBytes);
+      data[keyBytes.length] = 0;
+      data.set(valueBytes, keyBytes.length + 1);
+
+      const type = encoder.encode("tEXt");
+      // CRC = CRC32(type + data)
+      const crcInput = new Uint8Array(4 + data.length);
+      crcInput.set(type, 0);
+      crcInput.set(data, 4);
+      const crc = crc32Array(crcInput);
+
+      // Assemble chunk: [length][type][data][crc]
+      const lengthBytes = new Uint8Array([
+        (data.length >> 24) & 0xff,
+        (data.length >> 16) & 0xff,
+        (data.length >> 8) & 0xff,
+        data.length & 0xff
+      ]);
+
+      const crcBytes = new Uint8Array([
+        (crc >> 24) & 0xff,
+        (crc >> 16) & 0xff,
+        (crc >> 8) & 0xff,
+        crc & 0xff
+      ]);
+
+      return concat(lengthBytes, type, data, crcBytes);
+    }
+
+    // Simple CRC32 (for PNG tEXt CRC)
+    function crc32Array(bytes) {
+      let crc = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) {
+        crc ^= bytes[i];
+        for (let j = 0; j < 8; j++) {
+          crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+        }
+      }
+      return (crc ^ 0xFFFFFFFF) >>> 0;
+    }
+
+    function concat(...arrays) {
+      const totalLength = arrays.reduce((acc, arr) => acc + arr.length, 0);
+      const result = new Uint8Array(totalLength);
+      let offset = 0;
+      arrays.forEach(arr => {
+        result.set(arr, offset);
+        offset += arr.length;
+      });
+      return result;
+    }
+  </script>
+</body>
+</html>
